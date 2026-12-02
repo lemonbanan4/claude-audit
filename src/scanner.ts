@@ -116,9 +116,15 @@ export function scan(opts: ScanOptions): ScanResult {
 
   const resolveScript = (cmd: string): string[] => {
     const out: string[] = [];
-    const re = /(?:\$\{?CLAUDE_PROJECT_DIR\}?|"\$CLAUDE_PROJECT_DIR")?\/?((?:\.\/)?\.claude\/hooks\/[^\s"'|;&)]+)/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(cmd))) out.push(path.resolve(root, m[1]));
+    for (const raw of cmd.split(/\s+/)) {
+      const tok = raw.replace(/["']/g, '').replace(/[|;&)]+$/, '');
+      if (!tok.includes('.claude/hooks/')) continue;
+      let m: RegExpExecArray | null;
+      if ((m = /^(?:\$CLAUDE_PROJECT_DIR|\$\{CLAUDE_PROJECT_DIR\})\/?(.*)$/.exec(tok))) out.push(path.resolve(root, m[1]));
+      else if ((m = /^(?:~|\$HOME|\$\{HOME\})\/(.*)$/.exec(tok))) out.push(path.join(os.homedir(), m[1]));
+      else if (path.isAbsolute(tok)) out.push(path.normalize(tok));
+      else out.push(path.resolve(root, tok));
+    }
     return out;
   };
 

@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { scan } from '../src/scanner';
 import { buildReport, score } from '../src/reporter';
 import { hardened, make, partial, vulnerable } from './fixtures';
@@ -192,6 +195,50 @@ test('empty repo: reports defaults without crashing', () => {
     const r = scan({ root: fx.root, home: null });
     assert.equal(r.configFound, false);
     assert.ok(r.findings.every((f) => f.severity !== 'CRITICAL'));
+  } finally { fx.cleanup(); }
+});
+
+test('user-scope hook paths: absolute paths are preserved, ~/ expands to homedir, not the project root', () => {
+  const fx = make({
+    // decoy: same relative path exists under the project root and must NOT satisfy the user hook
+    [N.claudeHooks + '/guard.sh']: '#!/bin/sh\nexit 0\n',
+  });
+  const write = (rel: string, body: string): void => {
+    const abs = path.join(fx.home, rel);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, body);
+  };
+  const userSettings = (cmds: string[]): void =>
+    write('.claude/settings.json', JSON.stringify({
+      hooks: { PreToolUse: cmds.map((command) => ({ matcher: '*', hooks: [{ type: 'command', command }] })) },
+    }));
+  try {
+    const abs = path.join(fx.home, N.claudeHooks, 'guard.sh');
+
+    // absolute path that does not exist -> reported at its real location
+    userSettings([`bash ${abs}`]);
+    let r = scan({ root: fx.root, home: fx.home });
+    let f = r.findings.find((x) => x.id === 'HOOK-MISSING-SCRIPT')!;
+    assert.ok(f, 'missing absolute script must be reported even though a same-named relative one exists in the repo');
+    assert.equal(f.file, '~/.claude/settings.json');
+    assert.ok(f.detail.includes(abs), f.detail);
+
+    // once it exists on disk, no finding (and its content joins the hook corpus)
+    write(N.claudeHooks + '/guard.sh', '#!/bin/sh\nexit 0\n');
+    r = scan({ root: fx.root, home: fx.home });
+    assert.ok(!r.findings.some((x) => x.id === 'HOOK-MISSING-SCRIPT'));
+
+    // quoted absolute path
+    userSettings([`"${abs}"`]);
+    assert.ok(!scan({ root: fx.root, home: fx.home }).findings.some((x) => x.id === 'HOOK-MISSING-SCRIPT'));
+
+    // ~/ expands to os.homedir()
+    const name = `claude-audit-nonexistent-${process.pid}.sh`;
+    userSettings([`~/${N.claudeHooks}/${name}`]);
+    f = scan({ root: fx.root, home: fx.home }).findings.find((x) => x.id === 'HOOK-MISSING-SCRIPT')!;
+    assert.ok(f);
+    assert.ok(f.detail.includes(path.join(os.homedir(), N.claudeHooks, name)), f.detail);
+    assert.ok(!f.detail.includes(fx.root), 'must not resolve against the project root');
   } finally { fx.cleanup(); }
 });
 
