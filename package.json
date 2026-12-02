@@ -1,0 +1,22 @@
+{
+  "name": "claude-audit",
+  "version": "0.1.0",
+  "description": "Audit a repository's Claude Code configuration: security blast-radius report, posture score, and hardening diff.",
+  "license": "MIT",
+  "type": "commonjs",
+  "bin": { "claude-audit": "dist/src/cli.js" },
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "files": ["dist/src", "README.md", "LICENSE"],
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test \"dist/test/*.test.js\"",
+    "prepublishOnly": "npm test"
+  },
+  "keywords": ["claude-code", "security", "audit", "hooks", "mcp", "permissions"],
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}
